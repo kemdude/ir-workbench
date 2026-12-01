@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+  <title>Incident Replay Workbench</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      --ink: #172736;
+      --muted: #526572;
+      --line: #dbe4e8;
+      --accent: #096756;
+      --accent-bg: #e8f5ef;
+      --mono: ui-monospace, Consolas, monospace;
+      background: #f1f5f6;
+      color: var(--ink);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    h1, h2, h3, p { margin: 0; }
+    a { color: var(--accent); }
+    :focus-visible { outline: 2px solid #098371; outline-offset: 3px; }
+    .masthead { background: #142737; color: white; border-top: 4px solid #3da991; }
+    .masthead > div, main { max-width: 1600px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 52px); }
+    .masthead > div { padding-block: 25px 27px; }
+    h1 { font-size: clamp(1.35rem, 3vw, 1.9rem); letter-spacing: -.035em; }
+    main { padding-block: 30px; }
+    .case { margin-bottom: 20px; }
+    .case h2 { font-size: 1.4rem; letter-spacing: -.03em; }
+    .case p { color: var(--muted); margin-top: 4px; font: .79rem/1.6 var(--mono); overflow-wrap: anywhere; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(19rem, 1fr); gap: 16px; align-items: start; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+    .filters { display: flex; gap: 12px; padding: 15px 16px 12px; flex-wrap: wrap; }
+    .filters label { display: grid; gap: 5px; flex: 1 1 175px; min-width: 0; font-weight: 650; font-size: .8rem; }
+    input, select, button { font: inherit; color: inherit; }
+    input, select { width: 100%; padding: 8px 10px; height: 38px; border: 1px solid #bacad2; border-radius: 6px; background: white; font-weight: 400; }
+    .results, .pager { padding: 9px 16px; font-size: .78rem; color: var(--muted); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .8rem; }
+    th, td { padding: 11px 12px; border-block: 1px solid var(--line); }
+    th:first-child, td:first-child { padding-left: 16px; }
+    th:last-child, td:last-child { padding-right: 16px; }
+    th { color: var(--muted); background: #f6f9f9; white-space: nowrap; font-size: .73rem; }
+    td { overflow-wrap: anywhere; }
+    td:first-child { font-family: var(--mono); font-size: .74rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td:last-child { white-space: nowrap; }
+    td a { font-weight: 650; text-underline-offset: 3px; }
+    tbody tr:hover { background: #f7faf9; }
+    tbody tr:has([aria-current]) { background: var(--accent-bg); }
+    .unknown { color: var(--muted); }
+    .empty { padding-block: 25px; color: var(--muted); white-space: normal !important; }
+    .pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .pager button { padding: 5px 9px; background: white; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; }
+    .pager button:disabled { color: var(--muted); opacity: .55; cursor: default; }
+    .pager button:not(:disabled):hover { background: var(--accent-bg); }
+    .detail { padding: 16px; scroll-margin-top: 12px; }
+    .detail h2 { font-size: 1rem; }
+    .detail h3 { margin-block: 19px 8px; font-size: .86rem; }
+    .detail > p { color: var(--muted); font-size: .8rem; line-height: 1.55; margin-top: 6px; overflow-wrap: anywhere; }
+    dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; margin-block: 12px 0; font-size: .77rem; }
+    dt, dd { border-top: 1px solid var(--line); padding-block: 6px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); }
+    pre { max-height: 55vh; overflow: auto; background: #142737; color: #e4f5f4; border-radius: 7px; padding: 12px; margin: 0; font: .75rem/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+    @media (min-width: 1024px) { .detail { position: sticky; top: 16px; } }
+    @media (max-width: 1023px) { .workspace { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="masthead"><div><h1>Incident Replay Workbench</h1></div></header>
+  <main>
+    <div class="case">
+      <h2 id="timeline-title">Event timeline</h2>
+      <p id="source"></p>
+    </div>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="timeline-title">
+        <div class="filters">
+          <label>Process name <input id="search" type="search" placeholder="e.g. python.exe" autocomplete="off"></label>
+          <label>Event type <select id="event-type"><option value="">All event types</option></select></label>
+        </div>
+        <p id="results" class="results" role="status"></p>
+        <div class="table-wrap">
+          <table aria-labelledby="timeline-title">
+            <thead><tr><th scope="col" aria-sort="ascending">Recorded time (UTC)</th><th scope="col">Event type</th><th scope="col">Process</th><th scope="col">Host</th><th scope="col">Evidence</th></tr></thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+        <nav class="pager" aria-label="Timeline pages">
+          <button id="previous" type="button">Previous</button>
+          <span id="page"></span>
+          <button id="next" type="button">Next</button>
+        </nav>
+      </section>
+      <section class="panel detail" id="detail" aria-labelledby="detail-title" tabindex="-1">
+        <h2 id="detail-title">Event details</h2>
+        <p id="detail-source">Open an event to inspect its original fields.</p>
+        <dl id="key-fields" hidden></dl>
+        <div id="original" hidden>
+          <h3 id="original-title">Original event fields</h3>
+          <pre id="raw" tabindex="0" aria-labelledby="original-title"></pre>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script id="recording" type="application/json"><!-- RECORDING_DATA --></script>
+  <script>
+    const byId = id => document.getElementById(id);
+    const recording = JSON.parse(byId('recording').textContent);
+    const types = new Map(recording.types.map(type => [type.key, type]));
+    const eventsByLine = new Map(recording.events.map(event => [String(event.line), event]));
+    const tableBody = byId('events');
+    const search = byId('search');
+    const eventType = byId('event-type');
+    const previous = byId('previous');
+    const next = byId('next');
+    const detail = byId('detail');
+    const pageSize = 80;
+    const formatNumber = new Intl.NumberFormat();
+    const providerNames = new Map([
+      ['Microsoft-Windows-Sysmon', 'Sysmon'],
+      ['Microsoft-Windows-Security-Auditing', 'Security'],
+    ]);
+    let page = 0;
+
+    function typeLabel(type) {
+      const provider = providerNames.get(type.provider) ?? type.provider;
+      const name = [provider.replace(/^Microsoft-Windows-/, ''), type.eventId].filter(Boolean).join(' ');
+      return [name || 'Unknown event type', type.name].filter(Boolean).join(' · ');
+    }
+
+    function selectLabel(type) {
+      return [typeLabel(type), type.channel !== type.provider && type.channel].filter(Boolean).join(' — ');
+    }
+
+    function cell(text) {
+      const element = document.createElement('td');
+      element.textContent = text || '—';
+      element.classList.toggle('unknown', !text);
+      return element;
+    }
+
+    function renderTimeline() {
+      const query = search.value.trim().toLowerCase();
+      const matched = recording.events.filter(event =>
+        (!eventType.value || eventType.value === event.type) && event.process.toLowerCase().includes(query)
+      );
+      const pageCount = Math.max(1, Math.ceil(matched.length / pageSize));
+      page = Math.max(0, Math.min(page, pageCount - 1));
+      const start = page * pageSize;
+      const rows = document.createDocumentFragment();
+      for (const event of matched.slice(start, start + pageSize)) {
+        const row = document.createElement('tr');
+        const link = document.createElement('a');
+        link.href = `#event-${event.line}`;
+        link.textContent = 'Open event';
+        link.setAttribute('aria-label', `Open event from source line ${event.line}`);
+        const evidence = document.createElement('td');
+        evidence.append(link);
+        row.append(
+          cell(event.timestamp), cell(typeLabel(types.get(event.type))),
+          cell(event.process), cell(event.host), evidence,
+        );
+        rows.append(row);
+      }
+      if (!matched.length) {
+        const row = document.createElement('tr');
+        const empty = cell('No events match these filters.');
+        empty.colSpan = 5;
+        empty.className = 'empty';
+        row.append(empty);
+        rows.append(row);
+      }
+      tableBody.replaceChildren(rows);
+      const count = formatNumber.format(matched.length);
+      const total = formatNumber.format(recording.events.length);
+      byId('results').textContent = `${count} of ${total} events`;
+      byId('page').textContent = matched.length ? `Page ${page + 1} of ${pageCount}` : '';
+      previous.disabled = page === 0;
+      next.disabled = page >= pageCount - 1;
+      markSelectedEvent();
+    }
+
+    function markSelectedEvent() {
+      for (const link of tableBody.querySelectorAll('a')) {
+        if (link.getAttribute('href') === location.hash) {
+          link.setAttribute('aria-current', 'true');
+        } else {
+          link.removeAttribute('aria-current');
+        }
+      }
+    }
+
+    function renderDetail() {
+      const reference = /^#event-([1-9]\d*)$/.exec(location.hash);
+      const event = reference && eventsByLine.get(reference[1]);
+      const fields = byId('key-fields');
+      fields.replaceChildren();
+      fields.hidden = !event;
+      byId('original').hidden = !event;
+      byId('raw').textContent = event ? event.raw : '';
+      if (!event) {
+        byId('detail-title').textContent = 'Event details';
+        byId('detail-source').textContent = reference
+          ? 'This source line contains no event.' : 'Open an event to inspect its original fields.';
+        markSelectedEvent();
+        return false;
+      }
+
+      const type = types.get(event.type);
+      byId('detail-title').textContent = typeLabel(type);
+      byId('detail-source').textContent = `${recording.member} · Line ${formatNumber.format(event.line)}`;
+      for (const [label, value] of [
+        ['Recorded time (UTC)', event.timestamp], ['Timestamp field', event.timestampField],
+        ['Channel', type.channel], ['Event ID', type.eventId], ['Host', event.host],
+        ['Process image', event.image], ['Command line', event.commandLine],
+        ['Process GUID', event.processGuid], ['Parent image', event.parentImage],
+        ['Parent process GUID', event.parentProcessGuid],
+      ]) {
+        if (!value) continue;
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        description.textContent = value;
+        fields.append(term, description);
+      }
+      markSelectedEvent();
+      return true;
+    }
+
+    byId('source').textContent = recording.source === recording.member
+      ? recording.source : `${recording.source} / ${recording.member}`;
+    for (const type of [...types.values()].sort((a, b) => selectLabel(a).localeCompare(selectLabel(b)))) {
+      eventType.add(new Option(selectLabel(type), type.key));
+    }
+    for (const [control, action] of [[search, 'input'], [eventType, 'change']]) {
+      control.addEventListener(action, () => { page = 0; renderTimeline(); });
+    }
+    previous.addEventListener('click', () => { page -= 1; renderTimeline(); });
+    next.addEventListener('click', () => { page += 1; renderTimeline(); });
+    tableBody.addEventListener('click', event => {
+      const link = event.target.closest('a');
+      if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (link.getAttribute('href') === location.hash) detail.focus();
+    });
+    window.addEventListener('hashchange', () => { if (renderDetail()) detail.focus(); });
+    renderTimeline();
+    if (renderDetail()) detail.focus();
+  </script>
+</body>
+</html>
